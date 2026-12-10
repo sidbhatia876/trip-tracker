@@ -27,8 +27,13 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Build
+          - name: Build
         run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_ENABLE_GOOGLE: "true"
+          VITE_ENABLE_EMAIL: "false"
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
