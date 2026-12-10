@@ -221,7 +221,7 @@ const tripStatus = (t, today) => {
 const blankItem = (o = {}) => ({
   type: "flight", title: "", tripId: "", date: "", endDate: "", time: "", endTime: "",
   location: "", lat: "", lon: "", confirmation: "", cost: "", status: "booked", notes: "",
-  repeat: "none", repeatDays: [], until: "", skip: [], ...o,
+  groupId: "", repeat: "none", repeatDays: [], until: "", skip: [], ...o,
 });
 const mapsUrl = (loc, lat, lon) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lat && lon ? `${lat},${lon}` : loc)}`;
@@ -530,7 +530,7 @@ function Bar({ booked, planned, total }) {
   );
 }
 
-function ItemRow({ item, trip, dayISO, date, onClick, cur, showDate, showTrip }) {
+function ItemRow({ item, trip, group, dayISO, date, onClick, cur, showDate, showTrip }) {
   const T = TYPES[item.type] || TYPES.other;
   const Icon = T.icon;
   const recurring = isRec(item);
@@ -561,7 +561,7 @@ function ItemRow({ item, trip, dayISO, date, onClick, cur, showDate, showTrip })
           {tag && <span>{tag}</span>}
           {recurring && <span><Repeat size={12} />{repeatLabel(item)}</span>}
           {item.location && <span><MapPin size={12} />{item.location}</span>}
-          {showTrip && trip && <span className="tp-trip-tag"><i style={{ background: trip.color }} />{trip.name}</span>}
+          {showTrip && (trip || group) && <span className="tp-trip-tag"><i style={{ background: (trip || group).color }} />{(trip || group).name}</span>}
         </span>
       </span>
       <span className="tp-row-side">
@@ -606,7 +606,7 @@ function ColorPicker({ value, onChange, extra = [] }) {
 
 /* ───────────────────────── forms ───────────────────────── */
 
-function ItemForm({ initial, trips, cur, onSave, onDelete, onClose }) {
+function ItemForm({ initial, trips, groups = [], cur, onSave, onDelete, onClose }) {
   const occ = initial._occ;
   const [f, setF] = useState(() => { const { _occ, ...rest } = initial; return rest; });
   const [err, setErr] = useState("");
@@ -652,10 +652,12 @@ function ItemForm({ initial, trips, cur, onSave, onDelete, onClose }) {
       </div>
       <div className="tp-form">
         <Field label="Title" wide><input autoFocus value={f.title} placeholder={T.ph} onChange={(e) => set("title", e.target.value)} /></Field>
-        <Field label="Trip" wide>
-          <select value={f.tripId} onChange={(e) => set("tripId", e.target.value)}>
-            <option value="">No trip (school or personal)</option>
-            {trips.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        <Field label="Belongs to" wide>
+          <select value={f.groupId ? "g:" + f.groupId : f.tripId ? "t:" + f.tripId : ""}
+            onChange={(e) => { const v = e.target.value; setF((p) => ({ ...p, tripId: v.startsWith("t:") ? v.slice(2) : "", groupId: v.startsWith("g:") ? v.slice(2) : "" })); }}>
+            <option value="">Nothing (personal)</option>
+            {groups.length > 0 && <optgroup label="Groups (home base)">{groups.map((g) => <option key={g.id} value={"g:" + g.id}>{g.name}</option>)}</optgroup>}
+            {trips.length > 0 && <optgroup label="Trips">{trips.map((t) => <option key={t.id} value={"t:" + t.id}>{t.name}</option>)}</optgroup>}
           </select>
         </Field>
         <Field label={startLabel}><input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
@@ -1198,7 +1200,7 @@ function CalendarView({ data, setData, openItem, addItem, goTrip }) {
             <h4>Coming up</h4>
             {upcoming.length === 0
               ? <p className="tp-empty">Booked items from today onward will show up here.</p>
-              : upcoming.map(({ item, date }) => <ItemRow key={item.id} item={item} date={date} showDate showTrip cur={data.currency} trip={tripById(item.tripId)} onClick={() => openItem(item, date)} />)}
+              : upcoming.map(({ item, date }) => <ItemRow key={item.id} item={item} date={date} showDate showTrip cur={data.currency} trip={tripById(item.tripId)} group={(data.groups || []).find((g) => g.id === item.groupId)} onClick={() => openItem(item, date)} />)}
           </div>
         </aside>
       )}
@@ -1705,9 +1707,11 @@ function TripsView({ data, tripId, setTripId, openItem, addItem, editTrip, newTr
           <>
             {groups.map((g) => {
               const members = data.trips.filter((t) => t.groupId === g.id).sort(byStart);
-              const its = data.items.filter((i) => members.some((t) => t.id === i.tripId));
+              const its = data.items.filter((i) => members.some((t) => t.id === i.tripId) || i.groupId === g.id);
               const booked = sumBy(its, "booked") + miscOfTrips(data, members.map((t) => t.id)), planned = sumBy(its, "idea");
               const gb = budgetOf(g);
+              const groupItems = data.items.filter((i) => i.groupId === g.id)
+                .sort((a, b) => (a.date || "9").localeCompare(b.date || "9") || byTime(a, b));
               return (
                 <section key={g.id} className="tp-gsec" style={{ "--gc": g.color }}>
                   <div className="tp-ghead">
@@ -1724,6 +1728,15 @@ function TripsView({ data, tripId, setTripId, openItem, addItem, editTrip, newTr
                     <span>{members.length} trip{members.length === 1 ? "" : "s"}</span>
                     <span>{money(cur, booked)} spent{gb ? ` of ${money(cur, gb)}` : ""}</span>
                     {gb > 0 && <Bar booked={booked} planned={planned} total={gb} />}
+                  </div>
+                  <div className="tp-gitems">
+                    <div className="tp-gitems-head">
+                      <h4>Schedule for this stay</h4>
+                      <button className="tp-btn" onClick={() => addItem({ groupId: g.id, type: "school", date: g.start })}><Plus size={15} />Add class or item</button>
+                    </div>
+                    {groupItems.length === 0
+                      ? <p className="tp-empty">Classes, housing and anything else that belongs to the whole stay and not one trip. Add them here.</p>
+                      : groupItems.map((i) => <ItemRow key={i.id} item={i} showDate cur={cur} onClick={() => openItem(i, i.date)} />)}
                   </div>
                   {members.length === 0
                     ? <p className="tp-empty">No trips yet. Add the weekend trips you take during this stay.</p>
@@ -2184,7 +2197,7 @@ export default function TripPlanner() {
 
   const openItem = (item, occ) => setEditor(occ && isRec(item) ? { ...item, _occ: occ } : item);
   const addItem = (o = {}) => {
-    const trip = o.tripId === undefined && o.date ? data.trips.find((t) => t.start <= o.date && o.date <= t.end) : null;
+    const trip = o.tripId === undefined && !o.groupId && o.date ? data.trips.find((t) => t.start <= o.date && o.date <= t.end) : null;
     setEditor(blankItem({ tripId: trip ? trip.id : "", currency: data.currency, ...o }));
   };
   const saveItem = (it) => {
@@ -2216,7 +2229,7 @@ export default function TripPlanner() {
     setTripId(null);
   };
   const deleteGroup = (id) => {
-    setData((d) => ({ ...d, groups: (d.groups || []).filter((g) => g.id !== id), trips: d.trips.map((t) => (t.groupId === id ? { ...t, groupId: "" } : t)) }));
+    setData((d) => ({ ...d, groups: (d.groups || []).filter((g) => g.id !== id), trips: d.trips.map((t) => (t.groupId === id ? { ...t, groupId: "" } : t)), items: d.items.map((i) => (i.groupId === id ? { ...i, groupId: "" } : i)) }));
     setGroupEditor(null);
   };
   const goTrips = () => { setView("trips"); setTripId(null); };
@@ -2267,7 +2280,7 @@ export default function TripPlanner() {
         </>}
       </main>
 
-      {editor && <ItemForm key={(editor.id || "new") + (editor._occ || "") + (editor.time || "") + (editor.date || "")} initial={editor} trips={data.trips} cur={data.currency}
+      {editor && <ItemForm key={(editor.id || "new") + (editor._occ || "") + (editor.time || "") + (editor.date || "")} initial={editor} trips={data.trips} groups={data.groups || []} cur={data.currency}
         onSave={saveItem} onDelete={deleteItem} onClose={() => setEditor(null)} />}
       {expenseEditor && <ExpenseForm key={expenseEditor.id || "new"} initial={expenseEditor} cur={data.currency} trips={data.trips}
         onSave={saveExpense} onDelete={deleteExpense} onClose={() => setExpenseEditor(null)} />}
@@ -2584,6 +2597,10 @@ const CSS = `
 .tp-gmeta .tp-bar{max-width:220px;min-width:120px;background:color-mix(in srgb,var(--ink) 12%,transparent)}
 .tp-gsec .tp-trip{background:var(--bg)}
 .tp-gsec .tp-empty{margin:0}
+.tp-gitems{margin-bottom:22px}
+.tp-gitems-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.tp-gitems-head h4{margin:0}
+.tp-gsec .tp-row{background:var(--bg)}
 
 @media (max-width:900px){
   .tp-cal-wrap,.tp-two{grid-template-columns:1fr;gap:28px}
