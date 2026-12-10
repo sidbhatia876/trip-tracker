@@ -50,7 +50,7 @@ function Gate({ children }) {
     setBusy(false);
   };
   const sendLink = () => run(async () => {
-    const { error: err } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin } });
+    const { error: err } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin + window.location.pathname } });
     if (err) throw err;
     setStep("code");
   });
@@ -59,7 +59,7 @@ function Gate({ children }) {
     if (err) throw err;
   });
   const google = () => run(async () => {
-    const { error: err } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+    const { error: err } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin + window.location.pathname } });
     if (err) throw err;
   });
 
